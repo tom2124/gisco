@@ -391,13 +391,48 @@ export const ContainerTable: React.FC<ContainerTableProps> = ({
                             (q) => `${q.PublicPort}->${q.PrivatePort}/${q.Type || 'tcp'}` === key
                           ) === idx;
                         })
-                        .map((p, idx) => (
-                          <span key={idx} style={{ whiteSpace: 'nowrap' }}>
-                            {p.PublicPort
-                              ? `${p.IP || '0.0.0.0'}:${p.PublicPort}->${p.PrivatePort}/${p.Type || 'tcp'}`
-                              : `${p.PrivatePort}/${p.Type || 'tcp'}`}
-                          </span>
-                        ))}
+                        .map((p, idx) => {
+                          // A wildcard bind is Docker's default and carries no
+                          // information; a specific one (loopback, one
+                          // interface) changes who can reach the port.
+                          const bindIp =
+                            p.IP && p.IP !== '0.0.0.0' && p.IP !== '::' ? `${p.IP}:` : '';
+                          const proto = p.Type || 'tcp';
+                          return (
+                            // Published mappings are reachable from the host,
+                            // so they carry the amber the network views use; a
+                            // port only exposed inside the container stays dim.
+                            <span
+                              key={idx}
+                              title={
+                                p.PublicPort
+                                  ? `${bindIp}${p.PublicPort} → ${p.PrivatePort}/${proto}`
+                                  : undefined
+                              }
+                              style={{
+                                // A bound address makes the mapping wider than
+                                // the column can be; break before the arrow
+                                // rather than running under the action buttons.
+                                whiteSpace: 'normal',
+                                overflowWrap: 'normal',
+                                color: p.PublicPort ? 'var(--text-warning)' : 'var(--text-dim)',
+                              }}
+                            >
+                              {p.PublicPort ? (
+                                <>
+                                  {bindIp}
+                                  {p.PublicPort}
+                                  <wbr />
+                                  <span style={{ whiteSpace: 'nowrap' }}>
+                                    {` → ${p.PrivatePort}/${proto}`}
+                                  </span>
+                                </>
+                              ) : (
+                                `${p.PrivatePort}/${proto}`
+                              )}
+                            </span>
+                          );
+                        })}
                     </div>
                   ) : (
                     '—'
