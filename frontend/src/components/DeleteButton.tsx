@@ -7,6 +7,10 @@ interface DeleteButtonProps {
   onConfirm: () => void | Promise<void>;
   disabled?: boolean;
   size?: number;
+  /** Text beside the icon. Omitted keeps the icon-only button. */
+  label?: string;
+  /** Only applies when `label` is set; icon-only buttons stay secondary. */
+  variant?: 'secondary' | 'danger';
 }
 
 const ARM_TIMEOUT_MS = 3000;
@@ -17,6 +21,8 @@ export const DeleteButton: React.FC<DeleteButtonProps> = ({
   onConfirm,
   disabled = false,
   size = 14,
+  label,
+  variant = 'secondary',
 }) => {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,17 +63,22 @@ export const DeleteButton: React.FC<DeleteButtonProps> = ({
   };
 
   const isDisabled = disabled || busy;
+  const labelled = label !== undefined;
 
   return (
     <button
-      className="btn btn-secondary btn-icon"
+      className={labelled ? `btn btn-${variant}` : 'btn btn-secondary btn-icon'}
       title={armed ? confirmTitle : title}
       onClick={handleClick}
       onBlur={disarm}
       disabled={isDisabled}
       style={{ opacity: isDisabled && !armed ? 0.5 : 1 }}
     >
-      <Trash2 size={size} color={armed ? 'var(--status-error)' : 'var(--text-bright)'} />
+      <Trash2
+        size={size}
+        color={labelled ? 'currentColor' : armed ? 'var(--status-error)' : 'var(--text-bright)'}
+      />
+      {labelled && <span>{armed ? 'Confirm' : label}</span>}
     </button>
   );
 };

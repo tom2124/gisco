@@ -106,10 +106,14 @@ export const api = {
         body: JSON.stringify({ compose_content, env_content: '' }),
       }
     ),
-  deleteStack: (name: string) =>
-    request<{ status: string; name: string }>(`${API_BASE}/stacks/${pathSegment(name)}`, {
-      method: 'DELETE',
-    }),
+  /** `keepVolumes` deletes the stack and its containers, leaving its volumes. */
+  deleteStack: (name: string, options?: { keepVolumes?: boolean }) =>
+    request<{ status: string; name: string; volumes_removed?: string[] }>(
+      `${API_BASE}/stacks/${pathSegment(name)}${options?.keepVolumes ? '?volumes=false' : ''}`,
+      {
+        method: 'DELETE',
+      }
+    ),
   triggerStackAction: (name: string, action: string) =>
     request<{ status: string; action: string }>(`${API_BASE}/stacks/${pathSegment(name)}/action`, {
       method: 'POST',

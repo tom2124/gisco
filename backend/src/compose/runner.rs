@@ -65,7 +65,89 @@ fn compose_args(
     args
 }
 
+/// A volume declared in a stack's compose file, under the name Compose
+/// resolves for it (the `name:` override when present, the project-prefixed
+/// default otherwise).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredVolume {
+    pub name: String,
+    /// `external: true` volumes are created outside this project, so the stack
+    /// must never delete them.
+    pub external: bool,
+}
+
+/// What a stack's compose file says about its volumes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StackVolumes {
+    /// The project name Compose resolves for the file, used to recognise the
+    /// volumes it created by label. `None` when it was not in the output.
+    pub project: Option<String>,
+    pub volumes: Vec<DeclaredVolume>,
+}
+
+/// Read the volumes a stack's compose file declares, as Compose resolves them.
+///
+/// `config --format json` is used rather than parsing the YAML here because it
+/// applies the same `.env` interpolation and `name:` overrides Compose applies
+/// when creating the volumes: a volume named `${BACKUP_VOL}` is matched by the
+/// name it really has. Anonymous volumes are not listed — `down` removes them
+/// itself.
+fn parse_config_volumes(config_json: &str) -> Option<StackVolumes> {
+    let doc: serde_json::Value = serde_json::from_str(config_json).ok()?;
+    let project = doc.get("name").and_then(|n| n.as_str()).map(str::to_string);
+    let mut volumes = Vec::new();
+    // A file without a top-level `volumes:` key renders no `volumes` field.
+    if let Some(map) = doc.get("volumes").and_then(|v| v.as_object()) {
+        for (key, spec) in map {
+            let name = spec
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or(key)
+                .to_string();
+            let external = spec
+                .get("external")
+                .and_then(|e| e.as_bool())
+                .unwrap_or(false);
+            volumes.push(DeclaredVolume { name, external });
+        }
+    }
+    volumes.sort_by(|a, b| a.name.cmp(&b.name));
+    Some(StackVolumes { project, volumes })
+}
+
 impl ComposeRunner {
+    /// Read the volumes a stack's compose file declares (see
+    /// [`parse_config_volumes`] for why the Compose CLI is asked rather than
+    /// the YAML being parsed directly).
+    pub async fn project_volumes(
+        stack_dir: &Path,
+        project_dir: &Path,
+        compose_file: &str,
+    ) -> Result<StackVolumes> {
+        let owned = compose_args(
+            stack_dir,
+            project_dir,
+            compose_file,
+            &["config", "--format", "json"],
+        );
+        let args: Vec<&str> = owned.iter().map(String::as_str).collect();
+        let output = Command::new("docker")
+            .current_dir(stack_dir)
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .context("Running docker compose config")?;
+        if !output.status.success() {
+            anyhow::bail!(
+                "docker compose config failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        parse_config_volumes(&String::from_utf8_lossy(&output.stdout))
+            .context("Reading volumes from docker compose config output")
+    }
+
     /// Run a compose action, resolving relative paths against `project_dir`.
     ///
     /// `project_dir` is the directory the *Docker daemon* sees for this stack,
@@ -321,5 +403,54 @@ mod tests {
         assert!(args[4].ends_with(".env"));
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_parse_config_volumes_resolves_names_and_externals() {
+        // The shape `docker compose config --format json` emits: `name` is
+        // already resolved by Compose (project prefix, `name:` override, or
+        // `.env` interpolation).
+        let json = r#"{
+            "name": "demo",
+            "services": {},
+            "volumes": {
+                "data": { "name": "demo_data" },
+                "backup": { "name": "backup-vol" },
+                "shared": { "name": "shared", "external": true }
+            }
+        }"#;
+        let parsed = parse_config_volumes(json).unwrap();
+        assert_eq!(parsed.project.as_deref(), Some("demo"));
+        assert_eq!(
+            parsed.volumes,
+            vec![
+                DeclaredVolume {
+                    name: "backup-vol".into(),
+                    external: false
+                },
+                DeclaredVolume {
+                    name: "demo_data".into(),
+                    external: false
+                },
+                DeclaredVolume {
+                    name: "shared".into(),
+                    external: true
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_parse_config_volumes_without_a_volumes_section() {
+        let parsed = parse_config_volumes(r#"{"name": "demo", "services": {}}"#).unwrap();
+        assert_eq!(parsed.project.as_deref(), Some("demo"));
+        assert!(parsed.volumes.is_empty());
+    }
+
+    #[test]
+    fn test_parse_config_volumes_rejects_unparsable_output() {
+        // Cleanup is skipped rather than guessed at when the output cannot be
+        // read, so a failure here must not look like "no volumes declared".
+        assert!(parse_config_volumes("not json").is_none());
     }
 }

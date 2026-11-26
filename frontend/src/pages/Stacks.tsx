@@ -69,9 +69,11 @@ export const Stacks: React.FC<StacksProps> = ({
 
   const handleDelete = async (name: string) => {
     try {
-      await api.deleteStack(name);
+      const { volumes_removed } = await api.deleteStack(name);
       onRefresh();
-      showToast(`Stack ${name} deleted.`, 'success');
+      const volumes = volumes_removed?.length ?? 0;
+      const volumeNote = volumes > 0 ? ` with ${volumes} volume${volumes === 1 ? '' : 's'}` : '';
+      showToast(`Stack ${name} deleted${volumeNote}.`, 'success');
     } catch (err: unknown) {
       showToast(`Delete failed: ${getErrorMessage(err, 'Unknown error')}`, 'error');
     }
@@ -268,6 +270,11 @@ export const Stacks: React.FC<StacksProps> = ({
                     </button>
                     <DeleteButton
                       title={stack.external ? 'Stop and remove stack containers' : 'Delete stack'}
+                      confirmTitle={
+                        stack.external
+                          ? 'Click again to stop the stack and delete the volumes only it uses'
+                          : 'Click again to delete the stack and the volumes only it uses'
+                      }
                       size={15}
                       onConfirm={() => handleDelete(name)}
                     />

@@ -101,6 +101,7 @@ export const StackDetail: React.FC<StackDetailProps> = ({
   const [metrics, setMetrics] = useState<Record<string, ContainerMetrics>>({});
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [moduleActionLoading, setModuleActionLoading] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // Bind mounts that will not resolve, as reported by the last save.
   const [bindWarnings, setBindWarnings] = useState<BindMountWarning[]>([]);
   const [editorSplit, setEditorSplit] = useState(DEFAULT_EDITOR_SPLIT);
@@ -363,6 +364,31 @@ export const StackDetail: React.FC<StackDetailProps> = ({
     }
   };
 
+  /**
+   * Delete the stack and return to the list. `keepVolumes` moves the stack's
+   * named and project-labelled volumes to the Volumes page's care instead of
+   * removing them with the stack.
+   */
+  const handleDeleteStack = async (keepVolumes: boolean) => {
+    setDeleting(true);
+    try {
+      const { volumes_removed } = await api.deleteStack(stackName, { keepVolumes });
+      const removed = volumes_removed?.length ?? 0;
+      showToast(
+        keepVolumes
+          ? `Stack ${stackName} deleted; its volumes were kept.`
+          : `Stack ${stackName} deleted${removed ? ` with ${removed} volume${removed === 1 ? '' : 's'}` : ''}.`,
+        'success'
+      );
+      onRefresh?.();
+      onBack();
+    } catch (err: unknown) {
+      showToast(`Delete failed: ${getErrorMessage(err, 'Unknown error')}`, 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const handleEditorSplitPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const grid = editorGridRef.current;
     if (!grid || event.button !== 0) return;
@@ -567,7 +593,7 @@ export const StackDetail: React.FC<StackDetailProps> = ({
         </div>
 
         {/* Action Controls */}
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-12)' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-12)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {!details?.external && (
             <button
               className="btn btn-primary"
@@ -619,6 +645,23 @@ export const StackDetail: React.FC<StackDetailProps> = ({
             <Square size={15} />
             <span>Down</span>
           </button>
+          <DeleteButton
+            label="Delete"
+            variant="danger"
+            size={15}
+            disabled={isRunningAction || deleting}
+            title="Delete stack, its containers and the volumes only it uses"
+            confirmTitle="Click again to delete the stack and the volumes only it uses"
+            onConfirm={() => handleDeleteStack(false)}
+          />
+          <DeleteButton
+            label="Delete, keep volumes"
+            size={15}
+            disabled={isRunningAction || deleting}
+            title="Delete stack and its containers, keeping its volumes"
+            confirmTitle="Click again to delete the stack, keeping its volumes"
+            onConfirm={() => handleDeleteStack(true)}
+          />
         </div>
       </div>
 

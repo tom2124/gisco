@@ -6,13 +6,14 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::{Path as StdPath, PathBuf};
 use tokio::sync::mpsc;
 
 use crate::compose::manager::find_compose_file;
 use crate::compose::{
     check_bind_mounts, describe_bind_warning, project_action_allowed, valid_path_component,
-    valid_stack_name, ComposeRunner,
+    valid_stack_name, ComposeRunner, DeclaredVolume,
 };
 use crate::routes::error::docker_error;
 use crate::routes::AppState;
@@ -42,6 +43,13 @@ pub struct StackActionRequest {
 #[derive(Deserialize)]
 pub struct ActionStreamQuery {
     pub action: String,
+}
+
+#[derive(Deserialize)]
+pub struct DeleteStackQuery {
+    /// `false` deletes the stack but leaves its volumes in place. Defaults to
+    /// deleting them.
+    pub volumes: Option<bool>,
 }
 
 /// Resolve how to operate on a stack: via its compose file (managed) or
@@ -263,14 +271,187 @@ async fn daemon_project_dir(state: &AppState, stack_dir: &StdPath) -> PathBuf {
     }
 }
 
+/// The compose project a volume was created by, from its label.
+fn volume_project(volume: &bollard::models::Volume) -> Option<String> {
+    volume.labels.get("com.docker.compose.project").cloned()
+}
+
+/// Delete the volumes this stack owns, once nothing else can be using them.
+///
+/// A volume belongs to the stack when the compose file declares it (under the
+/// name Compose resolved for it) or when Docker labels it with the stack's
+/// project. Such a volume is still left alone when it is labelled by another
+/// project, when any container mounts it, or when another stack's compose file
+/// declares it: a down stack owns its volumes as much as a running one, and
+/// deleting them would destroy its data on the next `up`.
+///
+/// Only used by stack deletion. Returns the names actually removed.
+async fn remove_stack_volumes(
+    state: &AppState,
+    project: &str,
+    declared: &[DeclaredVolume],
+) -> Vec<String> {
+    // `external: true` volumes are created outside the project; never ours.
+    let mut candidates: HashSet<String> = declared
+        .iter()
+        .filter(|volume| !volume.external)
+        .map(|volume| volume.name.clone())
+        .collect();
+
+    let volumes = match state.docker.list_volumes().await {
+        Ok(response) => response.volumes.unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!(
+                "Could not list volumes while deleting stack '{}'; leaving them in place: {}",
+                project,
+                e
+            );
+            return Vec::new();
+        }
+    };
+
+    // Volumes this project created are ours too, including the ones a
+    // previous version of the compose file no longer declares.
+    for volume in &volumes {
+        if volume_project(volume).as_deref() == Some(project) {
+            candidates.insert(volume.name.clone());
+        }
+    }
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+
+    let mut protected: HashSet<String> = HashSet::new();
+    // Labelled by another project: shared or simply not ours to delete.
+    for volume in &volumes {
+        if let Some(owner) = volume_project(volume) {
+            if owner != project {
+                protected.insert(volume.name.clone());
+            }
+        }
+    }
+
+    match state.docker.list_containers(true).await {
+        Ok(containers) => {
+            for container in containers {
+                for mount in container.mounts.unwrap_or_default() {
+                    if let Some(name) = mount.name {
+                        if candidates.contains(&name) {
+                            protected.insert(name);
+                        }
+                    }
+                }
+            }
+        }
+        // The daemon answered a moment ago; if it will not list containers now
+        // there is no safe way to know what is mounted.
+        Err(e) => {
+            tracing::warn!(
+                "Could not list containers while deleting stack '{}'; leaving its volumes in place: {}",
+                project,
+                e
+            );
+            return Vec::new();
+        }
+    }
+
+    // Another stack that is currently down still declares volumes it expects
+    // to find on its next `up`, so their names are protected too.
+    let mut other_stacks: Vec<(PathBuf, String)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&state.config.stack_dir) {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let Some(compose_file) = find_compose_file(&dir) else {
+                continue;
+            };
+            let file = compose_file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            other_stacks.push((dir, file));
+        }
+    }
+    for (dir, file) in other_stacks {
+        match ComposeRunner::project_volumes(&dir, &dir, &file).await {
+            Ok(other) => {
+                for volume in other.volumes {
+                    protected.insert(volume.name);
+                }
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "Could not read the volumes declared by stack directory {:?}; not deleting the volumes of '{}': {}",
+                    dir,
+                    project,
+                    e
+                );
+                return Vec::new();
+            }
+        }
+    }
+
+    let mut removed = Vec::new();
+    for name in candidates {
+        if protected.contains(&name) {
+            tracing::debug!(
+                "Keeping volume '{}' while deleting stack '{}': still in use elsewhere",
+                name,
+                project
+            );
+            continue;
+        }
+        match state.docker.remove_volume(&name, false).await {
+            Ok(()) => {
+                tracing::info!("Deleted volume '{}' of stack '{}'", name, project);
+                removed.push(name);
+            }
+            // Usually a 409 for a volume stopped containers still hold.
+            Err(e) => tracing::warn!(
+                "Not deleting volume '{}' of stack '{}': {}",
+                name,
+                project,
+                e
+            ),
+        }
+    }
+    removed.sort();
+    removed
+}
+
 async fn delete_stack(
     Path(name): Path<String>,
+    Query(query): Query<DeleteStackQuery>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
+    let delete_volumes = query.volumes.unwrap_or(true);
     match resolve_stack_target(&state, &name).await {
-        // Managed: down via compose file, then remove the directory.
+        // Managed: down via compose file, then remove the directory and the
+        // volumes only this stack uses.
         Some(StackTarget::Managed { dir, file }) => {
             let project_dir = daemon_project_dir(&state, &dir).await;
+            // Read the declared volumes while the compose file still exists:
+            // `down` leaves named volumes behind and the directory goes next.
+            let declared = if delete_volumes {
+                match ComposeRunner::project_volumes(&dir, &project_dir, &file).await {
+                    Ok(volumes) => volumes,
+                    Err(e) => {
+                        // Without the resolved names only labelled volumes can
+                        // be recognised as ours; say so rather than guessing.
+                        tracing::warn!(
+                            "Could not read the volumes declared by stack '{}'; not deleting its named volumes: {}",
+                            name,
+                            e
+                        );
+                        Default::default()
+                    }
+                }
+            } else {
+                Default::default()
+            };
             if let Err(e) =
                 ComposeRunner::run_compose(&dir, &project_dir, &file, "down", None).await
             {
@@ -285,17 +466,31 @@ async fn delete_stack(
                 );
             }
             match state.stacks.delete_stack(&name) {
-                Ok(()) => (
-                    StatusCode::OK,
-                    Json(serde_json::json!({ "status": "deleted", "name": name })),
-                ),
+                Ok(()) => {
+                    let volumes_removed = if delete_volumes {
+                        let project = declared.project.clone().unwrap_or_else(|| name.clone());
+                        remove_stack_volumes(&state, &project, &declared.volumes).await
+                    } else {
+                        Vec::new()
+                    };
+                    (
+                        StatusCode::OK,
+                        Json(serde_json::json!({
+                            "status": "deleted",
+                            "name": name,
+                            "volumes_removed": volumes_removed,
+                        })),
+                    )
+                }
                 Err(e) => (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({ "error": e.to_string() })),
                 ),
             }
         }
-        // External: down via project name; there is no directory to remove.
+        // External: down via project name; there is no directory to remove and
+        // no compose file to read, so only the volumes the project labelled
+        // can be recognised as its own.
         Some(StackTarget::External { project }) => {
             match ComposeRunner::run_compose_project(
                 &state.config.stack_dir,
@@ -305,10 +500,21 @@ async fn delete_stack(
             )
             .await
             {
-                Ok(_) => (
-                    StatusCode::OK,
-                    Json(serde_json::json!({ "status": "deleted", "name": name })),
-                ),
+                Ok(_) => {
+                    let volumes_removed = if delete_volumes {
+                        remove_stack_volumes(&state, &project, &[]).await
+                    } else {
+                        Vec::new()
+                    };
+                    (
+                        StatusCode::OK,
+                        Json(serde_json::json!({
+                            "status": "deleted",
+                            "name": name,
+                            "volumes_removed": volumes_removed,
+                        })),
+                    )
+                }
                 Err(e) => (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({ "error": e.to_string() })),

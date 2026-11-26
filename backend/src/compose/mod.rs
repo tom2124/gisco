@@ -8,4 +8,4 @@ pub use manager::{
     valid_stack_name, BindMountWarning, StackDetails, StackStatus, StackSummary, StacksManager,
     DESC_KEY, STACK_DESC_KEY,
 };
-pub use runner::{project_action_allowed, ComposeRunner};
+pub use runner::{project_action_allowed, ComposeRunner, DeclaredVolume};

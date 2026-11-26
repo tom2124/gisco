@@ -34,7 +34,7 @@ Gisco is a web interface for managing Docker containers and Compose stacks, view
 
 ## Features
 
-- **Stacks**: create/edit/delete compose stacks with `.env` support; external projects detected automatically
+- **Stacks**: create/edit/delete compose stacks with `.env` support; deleting a stack also removes the volumes only it uses; external projects detected automatically
 - **Containers**: grouped by stack, with state, uptime, metrics, terminal, logs and actions
 - **Networks**: live topology with interfaces, DNS names, port mappings and Traefik routing
 - **Images & volumes**: size sorting, image pull, and safe resource deletion

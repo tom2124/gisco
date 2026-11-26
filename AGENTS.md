@@ -117,7 +117,7 @@ See README (config table) — `GISCO_PORT`, `GISCO_STACK_DIR`, `GISCO_TEMPLATE_D
 - `POST /api/stacks` - Create new stack
 - `GET /api/stacks/:name` - Get stack details (compose, env, containers)
 - `PUT /api/stacks/:name` - Update stack
-- `DELETE /api/stacks/:name` - Delete stack (runs `compose down` first)
+- `DELETE /api/stacks/:name` - Delete stack (runs `compose down` first, then removes the volumes only it uses); `?volumes=false` keeps the volumes. Response lists `volumes_removed`
 - `POST /api/stacks/:name/action` - Run compose action (up/down/restart/pull/stop/start)
 - `GET /api/ws/stacks/:name/action-stream?action=...` - WebSocket for real-time action output
 
@@ -169,7 +169,7 @@ Naming is inconsistent by design (matches each source API):
 Compact desktop density throughout: 3/4/6px radii (pills only for badges/status dots), 220px sidebar, 8/12px table cells, 16px card padding. Form controls render dark via `color-scheme: dark`. Dense lists use zebra `.list-row`/`.list-row-alt` rows.
 
 ### Shared components
-- `DeleteButton.tsx` - Standard two-step delete (white icon → red armed, second click confirms; disarms on blur/3s; `stopPropagation`s). Props: `title`, `confirmTitle?`, `onConfirm`, `disabled?`, `size?`. All resource deletes use it — never `confirm()`
+- `DeleteButton.tsx` - Standard two-step delete (white icon → red armed, second click confirms; disarms on blur/3s; `stopPropagation`s). Props: `title`, `confirmTitle?`, `onConfirm`, `disabled?`, `size?`, plus `label?`/`variant?` for a labelled button whose text becomes "Confirm" while armed. All resource deletes use it — never `confirm()`
 - `NetworkDeleteButton.tsx` - `DeleteButton` wired to `api.removeNetwork(id)` + `onDeleted` refresh. Renders nothing for system networks (`bridge`/`host`/`none`)
 - `ContainerTable.tsx` - `ContainerSummary | StackContainerInfo` table. Stack-grouped headers (alpha, standalone last, externals badged) with deterministic hash→hue colors + row-edge markers; `sortMode` prop (default state-then-name); Uptime column; opt-in Networks column; generic expandable detail rows via `detailRenderer` prop
 - `NetworkContainerDetail.tsx` + `ContainerHostPorts` / `ContainerTraefik` - Supplement-only expanded view
@@ -292,6 +292,9 @@ Visual style is defined in **one file**: `frontend/src/theme/tokens.css`. Nothin
 
 ### Stack deletion
 - `compose down` before deletion is best-effort; a failed down (e.g. never-up stack) no longer blocks deletion
+- Deletion also removes the stack's volumes: those its compose file declares (`external: true` excluded) plus those labelled with the stack's project. Names are resolved by `docker compose config --format json`, so `name:` overrides and `${VAR}` interpolation match the real volumes
+- A volume is kept when another project labels it, when another stack's compose file declares it (that stack may be down), or when any container mounts it. The delete response lists what was removed in `volumes_removed`
+- `StackDetail` has two labelled delete buttons after Down: "Delete" (stack + the volumes only it uses) and "Delete, keep volumes"; both return to the stacks list on success (`onRefresh` + `onBack`)
 
 ### Pull action
 - `pull` now runs `down`, `pull`, then `up -d --remove-orphans` to avoid duplicate hash-prefixed containers
