@@ -169,7 +169,8 @@ Naming is inconsistent by design (matches each source API):
 Compact desktop density throughout: 3/4/6px radii (pills only for badges/status dots), 220px sidebar, 8/12px table cells, 16px card padding. Form controls render dark via `color-scheme: dark`. Dense lists use zebra `.list-row`/`.list-row-alt` rows.
 
 ### Shared components
-- `DeleteButton.tsx` - Standard two-step delete (white icon → red armed, second click confirms; disarms on blur/3s; `stopPropagation`s). Props: `title`, `confirmTitle?`, `onConfirm`, `disabled?`, `size?`, plus `label?`/`variant?` for a labelled button whose text becomes "Confirm" while armed. All resource deletes use it — never `confirm()`
+- `DeleteButton.tsx` - Standard two-step delete (white icon → red armed, second click confirms; disarms on blur/3s; `stopPropagation`s). Props: `title`, `confirmTitle?`, `onConfirm`, `disabled?`, `size?`, plus `label?`/`variant?` for a labelled button whose text becomes "Confirm" while armed. Every resource delete uses it except stacks — never `confirm()`
+- `StackDeleteMenu.tsx` - Trash control for stacks that opens a menu with "Delete and remove volumes" and "Delete, keep volumes" (`onDelete(keepVolumes)`). Menu is a fixed-position portal so the stack list card's `overflow: hidden` cannot clip it; closes on outside click, Escape, scroll and resize
 - `NetworkDeleteButton.tsx` - `DeleteButton` wired to `api.removeNetwork(id)` + `onDeleted` refresh. Renders nothing for system networks (`bridge`/`host`/`none`)
 - `ContainerTable.tsx` - `ContainerSummary | StackContainerInfo` table. Stack-grouped headers (alpha, standalone last, externals badged) with deterministic hash→hue colors + row-edge markers; `sortMode` prop (default state-then-name); Uptime column; opt-in Networks column; generic expandable detail rows via `detailRenderer` prop
 - `NetworkContainerDetail.tsx` + `ContainerHostPorts` / `ContainerTraefik` - Supplement-only expanded view
@@ -298,7 +299,7 @@ Visual style is defined in **one file**: `frontend/src/theme/tokens.css`. Nothin
 - `compose down` before deletion is best-effort; a failed down (e.g. never-up stack) no longer blocks deletion
 - Deletion also removes the stack's volumes: those its compose file declares (`external: true` excluded) plus those labelled with the stack's project. Names are resolved by `docker compose config --format json`, so `name:` overrides and `${VAR}` interpolation match the real volumes
 - A volume is kept when another project labels it, when another stack's compose file declares it (that stack may be down), or when any container mounts it. The delete response lists what was removed in `volumes_removed`
-- `StackDetail` has two labelled delete buttons after Down: "Delete" (stack + the volumes only it uses) and "Delete, keep volumes"; both return to the stacks list on success (`onRefresh` + `onBack`)
+- Stack list and `StackDetail` both open this menu from one trash button; the detail page navigates back to the list after either choice (`onRefresh` + `onBack`)
 
 ### Pull action
 - `pull` now runs `down`, `pull`, then `up -d --remove-orphans` to avoid duplicate hash-prefixed containers

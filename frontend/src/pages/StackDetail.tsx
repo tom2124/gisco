@@ -23,6 +23,7 @@ import { api } from '../api/client';
 import { CodeEditor } from '../components/CodeEditor';
 import { ContainerTable } from '../components/ContainerTable';
 import DeleteButton from '../components/DeleteButton';
+import StackDeleteMenu from '../components/StackDeleteMenu';
 import StackContainerDetail from '../components/StackContainerDetail';
 import { getErrorMessage, useToast } from '../components/ToastProvider';
 import { extractEnvVars } from '../utils/composeEnv';
@@ -668,22 +669,11 @@ export const StackDetail: React.FC<StackDetailProps> = ({
             <Square size={15} />
             <span>Down</span>
           </button>
-          <DeleteButton
+          <StackDeleteMenu
             label="Delete"
-            variant="danger"
-            size={15}
             disabled={isRunningAction || deleting}
-            title="Delete stack, its containers and the volumes only it uses"
-            confirmTitle="Click again to delete the stack and the volumes only it uses"
-            onConfirm={() => handleDeleteStack(false)}
-          />
-          <DeleteButton
-            label="Delete, keep volumes"
-            size={15}
-            disabled={isRunningAction || deleting}
-            title="Delete stack and its containers, keeping its volumes"
-            confirmTitle="Click again to delete the stack, keeping its volumes"
-            onConfirm={() => handleDeleteStack(true)}
+            title="Delete stack"
+            onDelete={handleDeleteStack}
           />
         </div>
       </div>

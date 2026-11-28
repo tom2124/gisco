@@ -12,7 +12,7 @@ import { StackSummary } from '../types';
 import { api } from '../api/client';
 import { STACK_STATE_RANK, rankOf, sorted, type SortMode } from '../utils/sort';
 import ComposeStackModal, { ComposeStackSubmit } from '../components/ComposeStackModal';
-import DeleteButton from '../components/DeleteButton';
+import StackDeleteMenu from '../components/StackDeleteMenu';
 import SortSelect from '../components/SortSelect';
 import { getErrorMessage, useToast } from '../components/ToastProvider';
 
@@ -67,13 +67,17 @@ export const Stacks: React.FC<StacksProps> = ({
     }
   };
 
-  const handleDelete = async (name: string) => {
+  const handleDelete = async (name: string, keepVolumes: boolean) => {
     try {
-      const { volumes_removed } = await api.deleteStack(name);
+      const { volumes_removed } = await api.deleteStack(name, { keepVolumes });
       onRefresh();
       const volumes = volumes_removed?.length ?? 0;
-      const volumeNote = volumes > 0 ? ` with ${volumes} volume${volumes === 1 ? '' : 's'}` : '';
-      showToast(`Stack ${name} deleted${volumeNote}.`, 'success');
+      showToast(
+        keepVolumes
+          ? `Stack ${name} deleted; its volumes were kept.`
+          : `Stack ${name} deleted${volumes > 0 ? ` with ${volumes} volume${volumes === 1 ? '' : 's'}` : ''}.`,
+        'success'
+      );
     } catch (err: unknown) {
       showToast(`Delete failed: ${getErrorMessage(err, 'Unknown error')}`, 'error');
     }
@@ -268,15 +272,9 @@ export const Stacks: React.FC<StacksProps> = ({
                     >
                       <Square size={15} color="var(--status-error)" />
                     </button>
-                    <DeleteButton
+                    <StackDeleteMenu
                       title={stack.external ? 'Stop and remove stack containers' : 'Delete stack'}
-                      confirmTitle={
-                        stack.external
-                          ? 'Click again to stop the stack and delete the volumes only it uses'
-                          : 'Click again to delete the stack and the volumes only it uses'
-                      }
-                      size={15}
-                      onConfirm={() => handleDelete(name)}
+                      onDelete={(keepVolumes) => handleDelete(name, keepVolumes)}
                     />
                   </div>
                 </div>
