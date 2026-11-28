@@ -545,6 +545,29 @@ export const StackDetail: React.FC<StackDetailProps> = ({
     };
   };
 
+  // Ctrl/Cmd+U and Ctrl/Cmd+D mirror the header's Up and Down buttons, with
+  // Ctrl/Cmd+Shift+U/D as a fallback for browsers that keep the unshifted
+  // pair for view-source/bookmark. Ignored while an action is streaming,
+  // while typing (the compose editor is contenteditable), and in a terminal's
+  // hidden textarea where Ctrl+U must keep its shell meaning.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable]')) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'u' && key !== 'd') return;
+      // `up` needs a compose file; external projects only support down.
+      if (key === 'u' && details?.external) return;
+      if (isRunningAction || deleting) return;
+      // Ctrl+U (view source) and Ctrl+D (bookmark) are browser shortcuts.
+      e.preventDefault();
+      handleActionStream(key === 'u' ? 'up' : 'down');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   if (loading && !details) {
     return (
       <div style={{ padding: 'var(--space-32)', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -599,7 +622,7 @@ export const StackDetail: React.FC<StackDetailProps> = ({
               className="btn btn-primary"
               onClick={() => handleActionStream('up')}
               disabled={isRunningAction}
-              title="Deploy stack (docker compose up -d)"
+              title="Deploy stack (docker compose up -d) · Ctrl+U or Ctrl+Shift+U"
             >
               <Play size={15} />
               <span>Up</span>
@@ -640,7 +663,7 @@ export const StackDetail: React.FC<StackDetailProps> = ({
             className="btn btn-danger"
             onClick={() => handleActionStream('down')}
             disabled={isRunningAction}
-            title="Stop and remove containers (docker compose down)"
+            title="Stop and remove containers (docker compose down) · Ctrl+D or Ctrl+Shift+D"
           >
             <Square size={15} />
             <span>Down</span>

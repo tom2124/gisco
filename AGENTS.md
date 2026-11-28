@@ -256,6 +256,10 @@ Visual style is defined in **one file**: `frontend/src/theme/tokens.css`. Nothin
 
 ## Recent Changes
 
+### Stack detail hotkeys
+- Ctrl/Cmd+U and Ctrl/Cmd+D mirror the Up and Down buttons (tooltips say so), with Ctrl/Cmd+Shift+U/D accepted as the fallback for browsers that reserve the unshifted pair; `preventDefault` suppresses view-source/bookmark
+- Ignored while a compose action is streaming, while focus is in an input/textarea/contenteditable (compose editor, terminal), and for `up` on external projects, which have no compose file
+
 ### Dock overlap fix
 - Minimized terminal docks are ~70px and editor docks ~86px, but the stride was 56px; updated strides to 76px (terminals) and 92px (editors)
 - `--terminal-dock-height` moved from `.app-container` to `document.documentElement` so editor docks (siblings of App) actually inherit it instead of defaulting to 0
