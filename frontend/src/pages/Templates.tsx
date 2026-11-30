@@ -62,6 +62,18 @@ const NewTemplateEditorContent: React.FC<NewTemplateEditorContentProps> = ({
     }
   };
 
+  // Ctrl/Cmd+S saves from the editor, as on the stack detail page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      // The browser's save-page dialog is never what is wanted here.
+      e.preventDefault();
+      if (!saving) handleSave();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div>
       <div style={{ marginBottom: 'var(--space-16)' }}>
@@ -92,6 +104,7 @@ const NewTemplateEditorContent: React.FC<NewTemplateEditorContentProps> = ({
           className="btn btn-primary"
           onClick={handleSave}
           disabled={saving}
+          title="Save template (Ctrl+S)"
         >
           {saving ? 'Working...' : 'Save Template'}
         </button>
@@ -141,6 +154,18 @@ const EditTemplateEditorContent: React.FC<EditTemplateEditorContentProps> = ({
     }
   };
 
+  // Ctrl/Cmd+S saves from the editor, as on the stack detail page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      // The browser's save-page dialog is never what is wanted here.
+      e.preventDefault();
+      if (!saving) handleSave();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div>
       <div>
@@ -154,7 +179,7 @@ const EditTemplateEditorContent: React.FC<EditTemplateEditorContentProps> = ({
         <button className="btn btn-secondary" onClick={handleClose}>
           Cancel
         </button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving} title="Save changes (Ctrl+S)">
           {saving ? 'Working...' : 'Save Changes'}
         </button>
       </div>

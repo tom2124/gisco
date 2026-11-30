@@ -170,7 +170,7 @@ Compact desktop density throughout: 3/4/6px radii (pills only for badges/status 
 
 ### Shared components
 - `DeleteButton.tsx` - Standard two-step delete (white icon → red armed, second click confirms; disarms on blur/3s; `stopPropagation`s). Props: `title`, `confirmTitle?`, `onConfirm`, `disabled?`, `size?`, plus `label?`/`variant?` for a labelled button whose text becomes "Confirm" while armed. Every resource delete uses it except stacks — never `confirm()`
-- `StackDeleteMenu.tsx` - Trash control for stacks that opens a menu with "Delete and remove volumes" and "Delete, keep volumes" (`onDelete(keepVolumes)`). Menu is a fixed-position portal so the stack list card's `overflow: hidden` cannot clip it; closes on outside click, Escape, scroll and resize
+- `StackDeleteMenu.tsx` - Trash control for stacks that opens a menu with "Delete and remove volumes" and "Delete, keep volumes" (`onDelete(keepVolumes)`). Menu is a fixed-position portal so the stack list card's `overflow: hidden` cannot clip it; it flips above the button when it would run past the bottom of the viewport, and closes on outside click, Escape, scroll and resize
 - `NetworkDeleteButton.tsx` - `DeleteButton` wired to `api.removeNetwork(id)` + `onDeleted` refresh. Renders nothing for system networks (`bridge`/`host`/`none`)
 - `ContainerTable.tsx` - `ContainerSummary | StackContainerInfo` table. Stack-grouped headers (alpha, standalone last, externals badged) with deterministic hash→hue colors + row-edge markers; `sortMode` prop (default state-then-name); Uptime column; opt-in Networks column; generic expandable detail rows via `detailRenderer` prop
 - `NetworkContainerDetail.tsx` + `ContainerHostPorts` / `ContainerTraefik` - Supplement-only expanded view
@@ -257,9 +257,10 @@ Visual style is defined in **one file**: `frontend/src/theme/tokens.css`. Nothin
 
 ## Recent Changes
 
-### Stack detail hotkeys
+### Editor and stack detail hotkeys
 - Ctrl/Cmd+U and Ctrl/Cmd+D mirror the Up and Down buttons (tooltips say so), with Ctrl/Cmd+Shift+U/D accepted as the fallback for browsers that reserve the unshifted pair; `preventDefault` suppresses view-source/bookmark
-- Ignored while a compose action is streaming, while focus is in an input/textarea/contenteditable (compose editor, terminal), and for `up` on external projects, which have no compose file
+- Active from the compose and env editors too (CodeMirror binds neither combination); ignored while an action is streaming, in plain input/textarea/select targets (the terminal's hidden textarea keeps Ctrl+U as kill-line), and for `up` on external projects, which have no compose file
+- Ctrl/Cmd+S saves from the stack detail editors and from the new/edit template editors (guarded against a save already in flight); the Save buttons' tooltips say so
 
 ### Dock overlap fix
 - Minimized terminal docks are ~70px and editor docks ~86px, but the stride was 56px; updated strides to 76px (terminals) and 92px (editors)

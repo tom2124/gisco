@@ -548,14 +548,15 @@ export const StackDetail: React.FC<StackDetailProps> = ({
 
   // Ctrl/Cmd+U and Ctrl/Cmd+D mirror the header's Up and Down buttons, with
   // Ctrl/Cmd+Shift+U/D as a fallback for browsers that keep the unshifted
-  // pair for view-source/bookmark. Ignored while an action is streaming,
-  // while typing (the compose editor is contenteditable), and in a terminal's
-  // hidden textarea where Ctrl+U must keep its shell meaning.
+  // pair for view-source/bookmark. Also active from the compose and env
+  // editors (CodeMirror binds neither combination); ordinary inputs and the
+  // terminal's hidden textarea keep their own key handling, where Ctrl+U must
+  // stay kill-line. Ignored while an action is streaming.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable]')) return;
+      if (target?.closest('input, textarea, select')) return;
       const key = e.key.toLowerCase();
       if (key !== 'u' && key !== 'd') return;
       // `up` needs a compose file; external projects only support down.

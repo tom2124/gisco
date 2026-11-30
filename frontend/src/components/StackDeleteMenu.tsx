@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HardDrive, Trash2 } from 'lucide-react';
 
@@ -74,6 +74,20 @@ export const StackDeleteMenu: React.FC<StackDeleteMenuProps> = ({
       window.removeEventListener('resize', onLayoutChange);
     };
   }, [open]);
+
+  // The stack list can be taller than the viewport, so a menu opened from the
+  // last rows would land off screen. Measure it after it renders — before
+  // paint, so there is no visible jump — and flip it above the button when it
+  // does not fit below.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const button = buttonRef.current?.getBoundingClientRect();
+    const menu = menuRef.current?.getBoundingClientRect();
+    if (!button || !menu) return;
+    if (button.bottom + 6 + menu.height <= window.innerHeight - 8) return;
+    const top = Math.max(8, button.top - menu.height - 6);
+    setPosition((current) => (current && current.top !== top ? { ...current, top } : current));
+  }, [open, position]);
 
   const toggle = (e: React.MouseEvent) => {
     e.stopPropagation();
