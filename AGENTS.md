@@ -257,6 +257,9 @@ Visual style is defined in **one file**: `frontend/src/theme/tokens.css`. Nothin
 
 ## Recent Changes
 
+### Editor dock caret fix
+- `DockableEditorModal` registers its render function in `useLayoutEffect` instead of `useEffect`. Passive registration left the dock one commit behind, so React restored each controlled input from stale props on every keystroke and moved the caret to the end. A layout effect keeps the stored tree current within the same commit.
+
 ### Editor and stack detail hotkeys
 - Ctrl/Cmd+U and Ctrl/Cmd+D mirror the Up and Down buttons (tooltips say so), with Ctrl/Cmd+Shift+U/D accepted as the fallback for browsers that reserve the unshifted pair; `preventDefault` suppresses view-source/bookmark
 - Active from the compose and env editors too (CodeMirror binds neither combination); ignored while an action is streaming, in plain input/textarea/select targets (the terminal's hidden textarea keeps Ctrl+U as kill-line), and for `up` on external projects, which have no compose file

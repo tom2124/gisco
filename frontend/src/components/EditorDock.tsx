@@ -4,6 +4,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -224,7 +225,14 @@ export const DockableEditorModal: React.FC<DockableEditorModalProps> = ({
     minimizedRef.current = isEditorMinimized(id);
   }, [id, isEditorMinimized]);
 
-  useEffect(() => {
+  // Registration must be a layout effect. The dock renders this component's
+  // children from the snapshot stored in provider state, so with a passive
+  // effect the dock stays one commit behind. After a keystroke React restores
+  // the controlled input from the still-stale props (writing the previous
+  // value into the DOM), which resets the caret to the end of the string.
+  // Registering during the commit keeps the stored tree current, so the input
+  // is re-rendered with the typed value instead of being overwritten.
+  useLayoutEffect(() => {
     openEditor(id, (controls) => (
       <EditorModalFrame
         id={id}

@@ -29,3 +29,7 @@ data
 
 # generated build version
 frontend/src/generated/
+
+# Local testing
+compose.yml
+docker-compose.yml
